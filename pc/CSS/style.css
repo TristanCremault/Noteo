@@ -1038,3 +1038,8 @@ html:not(.no-anim) .note-card.selectable { animation: none; }
 .sel-bar button { padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border-mid, #333); background: var(--bg-sidebar, #16161c); color: inherit; cursor: pointer; font-size: 13px; }
 .sel-bar button:hover:not(:disabled) { border-color: var(--accent, #4b5efc); }
 #btn-select-mode { padding: 0 14px; border-radius: 10px; }
+
+/* Case « Rester connecté » de l'écran de connexion */
+.login-stay { display: flex !important; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; margin: 12px 0 4px; font-size: 13.5px; color: var(--text-muted); cursor: pointer; user-select: none; }
+.login-stay input[type="checkbox"] { width: 18px !important; height: 18px !important; min-width: 18px; padding: 0 !important; margin: 0; flex: none; accent-color: var(--accent); }
+.login-stay span { text-align: left; line-height: 1.3; }

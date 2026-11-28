@@ -897,3 +897,10 @@ body::after {
 .acc-txt b { font-weight: 600; font-size: 16px; }
 .acc-txt small { color: var(--muted); font-size: 13px; }
 .acc-chev { color: var(--faint); font-size: 26px; line-height: 1; }
+
+/* Barre d'actions : une ligne pleine largeur, boutons répartis uniformément */
+.crumb-row { flex-wrap: wrap; }
+.crumb-row .crumb { flex: 1 1 100%; }
+.crumb-row .crumb[hidden] { display: none; }
+#crumb-actions { flex: 1 1 100%; justify-content: flex-start; margin-left: 0; }
+#crumb-actions .chip { flex: 1 1 auto; justify-content: center; text-align: center; }

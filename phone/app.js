@@ -217,8 +217,7 @@
     $('sel-space').textContent = inPc ? 'Vers tel' : 'Vers PC';
     appEl.classList.toggle('selecting', sel.on);
     $('selbar').hidden = !sel.on;
-    $('pin-select').setAttribute('aria-pressed', String(sel.on));
-    $('pin-select').textContent = sel.on ? 'Terminer' : 'Sélectionner';
+    crumbEl.hidden = false;
     if (state.view === 'folders') renderFolders(); else renderNotes();
     applyHomeBg();
     var navKey = state.view + '|' + state.folder + '|' + curSpace();
@@ -242,6 +241,20 @@
         opt(sheet, o[1], o[0] === cur ? 'sel' : '', function () { write('noteo-sort', o[0]); closeSheet(); render(); });
       });
     });
+  }
+
+  // Bouton « Sélectionner / Terminer », placé avec les autres actions de la liste
+  function selectChip() {
+    var b = document.createElement('button');
+    b.className = 'chip'; b.id = 'pin-select'; b.type = 'button';
+    b.setAttribute('aria-pressed', String(sel.on));
+    b.textContent = sel.on ? 'Terminer' : 'Sélectionner';
+    b.addEventListener('click', function () {
+      if (sel.on) { exitSelect(); return; }
+      sel.on = true; sel.ids = {}; sel.f = {};
+      render();
+    });
+    return b;
   }
 
   function renderNotes() {
@@ -290,6 +303,7 @@
       rf.addEventListener('click', function () { toast('Synchronisation…'); syncOnlineNow(true).then(function () { render(); }, function () { toast('Synchronisation impossible.'); }); });
       crumbActions.appendChild(rf);
     }
+    crumbActions.appendChild(selectChip());
     if (lockedView) crumbActions.appendChild(lockedExitChip());
     var sortChip = document.createElement('button');
     sortChip.className = 'chip';
@@ -704,7 +718,7 @@
       crumbEl.textContent = 'Résultats';
       folders.filter(function (f) { return fLabel(f).toLowerCase().indexOf(q) >= 0; }).forEach(function (f) { items.push({ f: f, d: 0 }); });
     } else {
-      crumbEl.textContent = 'Dossiers';
+      crumbEl.textContent = 'Dossiers'; crumbEl.hidden = true;
       // Les sous-dossiers ne sont pas listés ici : on les voit en ouvrant leur dossier
       orderFolders(folders.filter(function (f) { return !f.parent || !folders.some(function (p) { return p.name === f.parent; }); })).forEach(function (f) { items.push({ f: f, d: 0 }); });
     }
@@ -722,6 +736,7 @@
       ord.addEventListener('click', function () { reorderSheet(null); });
       crumbActions.appendChild(ord);
     }
+    crumbActions.appendChild(selectChip());
     if (lockedOpen()) crumbActions.appendChild(lockedExitChip());
 
     selNotes = []; selFolders = items.map(function (it) { return it.f.name; }).filter(function (n) { return n !== DEFAULT_FOLDER && n !== LOCKED_FOLDER; });
@@ -3461,16 +3476,12 @@ function fixLowContrastText(root) {
       updateSelUI();
     });
     crumbActions.appendChild(all);
+    crumbActions.appendChild(selectChip());
     $('sel-dup').disabled = !nn;
     $('sel-space').disabled = !nn;
     $('sel-move').disabled = !n;
     $('sel-del').disabled = !n;
   }
-  $('pin-select').addEventListener('click', function () {
-    if (sel.on) { exitSelect(); return; }
-    sel.on = true; sel.ids = {}; sel.f = {};
-    render();
-  });
   $('sel-cancel').addEventListener('click', exitSelect);
   $('sel-space').addEventListener('click', function () { moveToOtherSpace(selIds(), function () { sel.on = false; sel.ids = {}; sel.f = {}; }); });
   $('sel-dup').addEventListener('click', function () {
@@ -4241,7 +4252,8 @@ function fixLowContrastText(root) {
     write('noteo-block-shots', on ? 'on' : 'off');
     toast(on ? 'Captures d’écran bloquées dans le dossier verrouillé' : 'Captures d’écran autorisées');
     applyScreenshotBlock();
-    refreshAccount();
+    $('acc-noshot').checked = on;
+    setTimeout(function () { $('acc-noshot').checked = on; }, 0);   // après l'annulation du clic par défaut
   });
   $('acc-bio').addEventListener('click', function (e) {
     e.preventDefault();

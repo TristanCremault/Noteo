@@ -1112,6 +1112,11 @@ async function attemptLogin() {
     const email = loginUsernameInput.value.trim();
     const password = loginPasswordInput.value;
 
+    if (!email || !password) {   // champ vide : pas de tentative comptée
+      loginError.textContent = 'Entre ton e-mail et ton mot de passe.';
+      loginError.classList.remove('hidden');
+      return;
+    }
     const attempt = checkAttemptAllowed('login');
     if (!attempt.allowed) {
       loginError.textContent = "Trop de tentatives. Réessaie dans " + formatLockoutTime(attempt.remainingMs) + ".";
@@ -1211,6 +1216,11 @@ async function attemptLogin() {
 
   const username = loginUsernameInput.value.trim();
   const password = loginPasswordInput.value;
+  if (!username || !password) {
+    loginError.textContent = 'Entre ton identifiant et ton mot de passe.';
+    loginError.classList.remove('hidden');
+    return;
+  }
   const passwordValid = await verifySecretHash(password, account.passwordHash);
 
   if (username === account.username && passwordValid) {
@@ -1352,6 +1362,11 @@ async function attemptAppPinUnlock() {
   }
 
   const code = appPinInput.value;
+  if (code === '') {   // champ vide : ce n'est pas une tentative ratée, on ne bloque rien
+    appPinError.textContent = 'Tape ton code PIN.';
+    appPinError.classList.remove('hidden');
+    return;
+  }
 
   const attempt = checkAttemptAllowed('app-pin');
   if (!attempt.allowed) {
@@ -1378,6 +1393,11 @@ async function attemptAppPinUnlock() {
 
 async function attemptVaultPinUnlock() {
   const code = appPinInput.value;
+  if (code === '') {   // champ vide : ce n'est pas une tentative ratée, on ne bloque rien
+    appPinError.textContent = 'Tape ton code PIN.';
+    appPinError.classList.remove('hidden');
+    return;
+  }
 
   const attempt = checkAttemptAllowed('app-pin');
   if (!attempt.allowed) {
@@ -1571,6 +1591,10 @@ async function applyFirstRunSetup() {
 
 (async () => {
   await tryRestoreFromBackup();
+  // Réparation : PIN « activé » mais jamais créé (case cochée sans code) => on le désactive pour ne jamais rester bloqué
+  if (localStorage.getItem('noteo-app-pin-enabled') === 'true' && !localStorage.getItem('noteo-app-pin-hash')) {
+    localStorage.setItem('noteo-app-pin-enabled', 'false');
+  }
 
   if (await applyFirstRunSetup()) return; // redirection vers l'écran de compte en cours
 
