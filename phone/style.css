@@ -326,9 +326,7 @@ button { cursor: pointer; }
 .scrim {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.22);
-  -webkit-backdrop-filter: blur(3px);
-  backdrop-filter: blur(3px);
+  background: transparent;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -337,11 +335,11 @@ button { cursor: pointer; }
 .sheet {
   width: 100%;
   max-width: 560px;
-  max-height: 80%;
+  max-height: 62%;
   overflow-y: auto;
-  background: color-mix(in srgb, var(--panel) 80%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(1.3);
-  backdrop-filter: blur(18px) saturate(1.3);
+  /* très transparent, sans flou : on voit la note et ses modifications à travers le menu */
+  background: color-mix(in srgb, var(--panel) 38%, transparent);
+  box-shadow: 0 -6px 28px rgba(0, 0, 0, 0.25);
   border: 1px solid var(--line-strong);
   border-bottom: 0;
   border-radius: 18px 18px 0 0;
@@ -522,7 +520,7 @@ body::after {
 
 /* Le titre de section ne se tronque plus : les boutons passent à la ligne si besoin */
 .crumb-row { flex-wrap: wrap; }
-.crumb { flex: 1 0 auto; }
+.crumb { flex: 1 1 auto; }
 
 /* ---------- Éditeur complet ---------- */
 .save-status { flex: 1; text-align: center; font-size: 13px; color: var(--faint); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -872,3 +870,30 @@ body::after {
 .acc-tab { flex: none; height: 36px; padding: 0 14px; border-radius: 18px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--muted); font: inherit; font-size: 14px; white-space: nowrap; }
 .acc-tab.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .acc-pane[hidden] { display: none !important; }
+
+/* Boutons : rien ne dépasse de l'écran, même avec une grande taille de police */
+#crumb-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; min-width: 0; max-width: 100%; margin-left: auto; }
+#crumb-actions .chip { flex: 0 1 auto; min-width: 0; padding: 0 12px; overflow: hidden; text-overflow: ellipsis; }
+.crumb-row .crumb { flex: 1 1 auto; max-width: 100%; }
+.pinned { display: flex; flex-wrap: wrap; gap: 8px; }
+.pinned .pin { flex: 1 1 auto; min-width: 0; padding-left: 10px; padding-right: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip { max-width: 100%; }
+
+.table-bar { position: sticky; top: 0; z-index: 5; display: flex; gap: 6px; overflow-x: auto; padding: 6px 2px; margin-bottom: 6px; background: var(--bg); scrollbar-width: none; }
+.table-bar[hidden] { display: none; }
+.table-bar button { flex: none; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--fg); font: inherit; font-size: 14px; }
+.table-bar button.danger { color: var(--danger, #ef6a6a); }
+
+.sheet h2, .sheet .opt, .sheet p, .sheet label { text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg); }
+.sheet .opt { background: color-mix(in srgb, var(--panel) 35%, transparent); }
+
+.acc-menu { display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); background: var(--panel); }
+.acc-menu[hidden] { display: none; }
+.acc-row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; min-height: 68px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--fg); font: inherit; text-align: left; }
+.acc-row:last-child { border-bottom: 0; }
+.acc-row:active { background: var(--panel-alt); }
+.acc-ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 20px; background: color-mix(in srgb, var(--c) 28%, transparent); flex: none; }
+.acc-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.acc-txt b { font-weight: 600; font-size: 16px; }
+.acc-txt small { color: var(--muted); font-size: 13px; }
+.acc-chev { color: var(--faint); font-size: 26px; line-height: 1; }

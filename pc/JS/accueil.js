@@ -980,7 +980,7 @@ btnAccount.addEventListener('click', () => {
 
 const btnLogout = document.getElementById('btn-logout');
 btnLogout.addEventListener('click', async () => {
-  try { localStorage.removeItem('noteo-stay-signed-in'); if (window.api && window.api.stayClear) await window.api.stayClear(); } catch (err) { /* ignoré */ }
+  try { localStorage.removeItem('noteo-stay-signed-in'); await window.noteoStay.clear(); } catch (err) { /* ignoré */ }
   if (getAccountType() === 'online' && typeof onlineSignOut === 'function') {
     await onlineSignOut();
   }
@@ -1091,6 +1091,20 @@ function enterApp() {
   checkAppPinGate();
 }
 
+// Case « Rester connecté » de l'écran de connexion : garde les identifiants (chiffrés) pour la prochaine ouverture
+async function persistStayIfWanted(type, username, password) {
+  const box = document.getElementById('login-stay');
+  if (!box || !password) return;
+  try {
+    if (box.checked) {
+      if (await window.noteoStay.save({ type: type, username: username, password: password })) localStorage.setItem('noteo-stay-signed-in', 'true');
+    } else if (localStorage.getItem('noteo-stay-signed-in') === 'true') {
+      localStorage.removeItem('noteo-stay-signed-in');
+      await window.noteoStay.clear();
+    }
+  } catch (err) { /* ignoré */ }
+}
+
 async function attemptLogin() {
   const type = getAccountType();
 
@@ -1148,6 +1162,7 @@ async function attemptLogin() {
     loginError.classList.add('hidden');
     localStorage.setItem('noteo-remembered-email', email);
     localStorage.setItem('noteo-online-account', JSON.stringify({ username: email, email: email }));
+    persistStayIfWanted('online', email, password);
 
     if (result.initialized) {
       // Aucune donnée en ligne n'existait encore : on garde les notes de cet appareil
@@ -1201,6 +1216,7 @@ async function attemptLogin() {
   if (username === account.username && passwordValid) {
     loginError.classList.add('hidden');
     clearAttempts('login');
+    persistStayIfWanted('local', username, password);
     enterApp();
   } else {
     registerFailedAttempt('login');
@@ -1441,7 +1457,7 @@ btnAppPinLogout.addEventListener('click', async () => {
   if (typeof clearOnlinePinVault === 'function') clearOnlinePinVault();
   localStorage.removeItem('noteo-remembered-email');
   localStorage.removeItem('noteo-stay-signed-in');
-  if (window.api && window.api.stayClear) window.api.stayClear();
+  window.noteoStay.clear();
   sessionStorage.removeItem('noteo-login-unlocked');
   sessionStorage.removeItem('noteo-pin-unlocked');
   pinGateMode = 'normal';
@@ -1563,12 +1579,14 @@ async function applyFirstRunSetup() {
   const alreadyLoggedIn = sessionStorage.getItem('noteo-login-unlocked') === 'true';
   // « Rester connecté » : identifiants gardés (chiffrés par Windows) → connexion automatique
   let stayCreds = null;
-  if (!alreadyLoggedIn && (type === 'local' || type === 'online') && localStorage.getItem('noteo-stay-signed-in') === 'true' && window.api && window.api.stayLoad) {
-    try { stayCreds = await window.api.stayLoad(); } catch (err) { stayCreds = null; }
+  if (!alreadyLoggedIn && (type === 'local' || type === 'online') && localStorage.getItem('noteo-stay-signed-in') === 'true') {
+    try { stayCreds = await window.noteoStay.load(); } catch (err) { stayCreds = null; }
     if (stayCreds && stayCreds.type !== type) stayCreds = null;
   }
   const vaultAvailable = !stayCreds && type === 'online' && pinEnabled && !alreadyLoggedIn && getOnlinePinVault();
 
+  const stayBox = document.getElementById('login-stay');
+  if (stayBox) stayBox.checked = localStorage.getItem('noteo-stay-signed-in') === 'true';
   if (stayCreds) {
     checkLoginGate();
     loginUsernameInput.value = stayCreds.username || '';

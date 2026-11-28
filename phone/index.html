@@ -29,7 +29,7 @@
       <div class="pinned"><button id="pin-fav" class="pin" aria-current="false">★ Favoris</button><button id="pin-select" class="pin" type="button" aria-pressed="false">Sélectionner</button><button id="pin-phone" class="pin" type="button">Version ordinateur</button></div>
       <div class="crumb-row">
         <h2 id="crumb" class="crumb">Sans catégorie</h2>
-        <div id="crumb-actions" style="display:flex;gap:8px"></div>
+        <div id="crumb-actions"></div>
       </div>
     </header>
 
@@ -123,13 +123,13 @@
       </div>
 
       <div class="account-scroll">
-        <nav class="acc-tabs" role="tablist" id="acc-tabs">
-          <button class="acc-tab on" data-tab="profil" role="tab">Nom et photo</button>
-          <button class="acc-tab" data-tab="langue" role="tab">Langue et thème</button>
-          <button class="acc-tab" data-tab="secu" role="tab">Sécurité</button>
-          <button class="acc-tab" data-tab="compte" role="tab">Compte</button>
-          <button class="acc-tab" data-tab="donnees" role="tab">Import / export</button>
-        </nav>
+        <div class="acc-menu" id="acc-menu" role="menu">
+          <button class="acc-row" data-tab="profil" role="menuitem"><span class="acc-ico" style="--c:#4b5efc">👤</span><span class="acc-txt"><b>Nom et photo de profil</b><small>Ton nom et ton image</small></span><span class="acc-chev">›</span></button>
+          <button class="acc-row" data-tab="compte" role="menuitem"><span class="acc-ico" style="--c:#2bb673">☁️</span><span class="acc-txt"><b>Système de compte</b><small id="acc-menu-sub">Local, en ligne, déconnexion</small></span><span class="acc-chev">›</span></button>
+          <button class="acc-row" data-tab="secu" role="menuitem"><span class="acc-ico" style="--c:#e5484d">🔒</span><span class="acc-txt"><b>Sécurité de l’appli</b><small>Code PIN, empreinte, captures d’écran</small></span><span class="acc-chev">›</span></button>
+          <button class="acc-row" data-tab="langue" role="menuitem"><span class="acc-ico" style="--c:#8b3ffc">🌐</span><span class="acc-txt"><b>Langue et thème</b><small>Apparence, animations, fond</small></span><span class="acc-chev">›</span></button>
+          <button class="acc-row" data-tab="donnees" role="menuitem"><span class="acc-ico" style="--c:#f5a623">📦</span><span class="acc-txt"><b>Import et export</b><small>Sauvegarde et restauration des notes</small></span><span class="acc-chev">›</span></button>
+        </div>
         <div class="acc-pane" data-pane="profil">
         <section class="acc-hero">
           <div class="acc-avatar" id="acc-avatar"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.7 1.9 7.5 5.5"/></svg></div>
@@ -167,6 +167,7 @@
         <section class="acc-card">
           <p class="acc-label">Sécurité de l’application</p>
           <label class="check"><input type="checkbox" id="acc-stay"><span>Rester connecté sur cet appareil (plus besoin du mot de passe à chaque ouverture)</span></label>
+          <label class="check" id="acc-noshot-row" hidden><input type="checkbox" id="acc-noshot"><span>Bloquer les captures d’écran dans le dossier verrouillé</span></label>
           <label class="check" id="acc-bio-row" hidden><input type="checkbox" id="acc-bio"><span>Verrouiller Noteo avec l’empreinte digitale</span></label>
           <label class="check"><input type="checkbox" id="acc-pin-on"><span>Demander un code PIN à l’ouverture de Noteo</span></label>
           <button class="acc-btn" id="acc-btn-pin"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="14" r="4"/><path d="m11 11 8-8M16 6l3 3M14 8l2 2"/></svg><span id="acc-pin-label">Définir le code PIN</span></button>
@@ -204,6 +205,7 @@
         <section class="acc-stack">
           <button class="acc-btn" id="acc-btn-export"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg><span>Exporter toutes mes notes<small>fichier ZIP, dossiers et sous-dossiers conservés</small></span></button>
           <button class="acc-btn" id="acc-btn-import"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M5 19h14"/></svg><span>Importer des notes<small>ZIP avec dossiers, fichiers texte (.txt, .md, .html) ou images</small></span></button>
+          <button class="acc-btn" id="acc-btn-restore"><span aria-hidden="true">🛟</span> Restaurer une sauvegarde automatique</button>
           <input type="file" id="acc-import-file" accept=".zip,.txt,.md,.markdown,.html,.htm,.png,.jpg,.jpeg,.webp,.gif,image/*,application/zip,text/plain" multiple hidden>
         </section>
         </div>
@@ -235,6 +237,7 @@
       <input id="pin-input" class="acc-field" type="password" placeholder="Code PIN" autocomplete="off">
       <p id="pin-err" class="hint err" role="alert"></p>
       <button id="pin-btn" class="chip primary gate-btn">Déverrouiller</button>
+      <button id="bio-fallback" class="gate-link" type="button" hidden>Utiliser le code PIN</button>
       <button id="pin-use-pass" class="gate-link" type="button" hidden>Utiliser mon mot de passe</button>
       <button id="pin-logout" class="gate-link" type="button" hidden>Déconnexion</button>
     </div>

@@ -144,6 +144,23 @@ public class NoteoNative extends Plugin {
     }
 
     @PluginMethod
+    public void setSecure(final PluginCall call) {
+        final boolean on = call.getBoolean("on", false);
+        getActivity().runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (on) getActivity().getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+                    else getActivity().getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+                    call.resolve();
+                } catch (Exception e) {
+                    call.reject("secure: " + e.getMessage());
+                }
+            }
+        });
+    }
+
+    @PluginMethod
     public void clipboardWrite(PluginCall call) {
         try {
             android.content.ClipboardManager cm = (android.content.ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);

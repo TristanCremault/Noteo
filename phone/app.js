@@ -16,9 +16,18 @@
     try { var v = localStorage.getItem(key); if (v !== null) return v; } catch (e) { /* repli */ }
     return Object.prototype.hasOwnProperty.call(memory, key) ? memory[key] : null;
   }
+  var quotaWarned = false;
   function write(key, value) {
     memory[key] = value;
-    try { localStorage.setItem(key, value); } catch (e) { /* repli mémoire */ }
+    try { localStorage.setItem(key, value); }
+    catch (e) {
+      // Mémoire du téléphone pleine : la donnée ne survivrait pas à un redémarrage. On prévient et on la sauvegarde ailleurs (IndexedDB).
+      if (key === 'noteo-notes' || key === 'noteo-folders') {
+        try { bkSnapshot('mémoire pleine', true); } catch (e2) { /* ignoré */ }
+        if (!quotaWarned) { quotaWarned = true; setTimeout(function () { try { toast('Mémoire pleine : exporte tes notes (Espace compte → Import et export).'); } catch (e3) { /* ignoré */ } }, 0); }
+      }
+    }
+    if (key === 'noteo-notes') { try { bkSchedule(); } catch (e4) { /* ignoré */ } }
   }
 
   function getNotes() {
@@ -191,6 +200,7 @@
   }
 
   function render() {
+    try { applyScreenshotBlock(); } catch (e) { /* ignoré */ }
     ensureValidFolder();
     try { sessionStorage.setItem('noteo-active-folder', state.folder); } catch (e) { /* ignoré */ }
 
@@ -1715,11 +1725,51 @@ function fixLowContrastText(root) {
       opt(sheet, 'Insérer un nouveau tableau…', '', function () { tableSheet(true); });
     });
   }
+  // Mini-barre visible dès que le curseur est dans une cellule : ajouter / supprimer lignes et colonnes
+  (function () {
+    var bar = document.createElement('div');
+    bar.className = 'table-bar'; bar.hidden = true;
+    [['row-down', '+ Ligne'], ['col-right', '+ Colonne'], ['row-up', '↑ Ligne'], ['col-left', '← Colonne'], ['del-row', '− Ligne'], ['del-col', '− Colonne'], ['del-table', 'Suppr.']].forEach(function (d) {
+      var b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-t', d[0]); b.textContent = d[1];
+      if (d[0].indexOf('del') === 0) b.className = 'danger';
+      bar.appendChild(b);
+    });
+    bodyEl.parentNode.insertBefore(bar, bodyEl);
+    var cell = null;
+    function upd() {
+      var s = window.getSelection(), n = s && s.rangeCount ? s.getRangeAt(0).startContainer : null;
+      if (n && n.nodeType === 3) n = n.parentNode;
+      var c = n && n.closest ? n.closest('td, th') : null;
+      cell = c && bodyEl.contains(c) && ed && ed.editable ? c : null;
+      bar.hidden = !cell;
+    }
+    document.addEventListener('selectionchange', upd);
+    bar.addEventListener('pointerdown', function (e) { e.preventDefault(); });   // garde le clavier et le curseur
+    bar.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-t]');
+      if (!b || !cell) return;
+      var tr = cell.parentNode, table = cell.closest('table'), idx = Array.prototype.indexOf.call(tr.children, cell);
+      var rows = Array.prototype.slice.call(table.rows);
+      function addRow(after) { var nr = document.createElement('tr'); for (var i = 0; i < tr.children.length; i++) nr.appendChild(newCell()); tr.parentNode.insertBefore(nr, after ? tr.nextSibling : tr); }
+      function addCol(after) { rows.forEach(function (r) { var ref = r.children[Math.min(idx, r.children.length - 1)]; var c = newCell(ref && ref.tagName === 'TH' ? 'th' : 'td'); if (!ref) r.appendChild(c); else r.insertBefore(c, after ? ref.nextSibling : ref); }); }
+      switch (b.getAttribute('data-t')) {
+        case 'row-up': addRow(false); break;
+        case 'row-down': addRow(true); break;
+        case 'col-left': addCol(false); break;
+        case 'col-right': addCol(true); break;
+        case 'del-row': if (rows.length <= 1) table.remove(); else tr.remove(); break;
+        case 'del-col': if (tr.children.length <= 1) table.remove(); else rows.forEach(function (r) { if (r.children[idx]) r.children[idx].remove(); }); break;
+        case 'del-table': table.remove(); break;
+      }
+      markDirty(); updateFoot(); upd();
+    });
+  })();
   function tableSheet(forceNew) {
     var cell = forceNew === true ? null : currentCell();
     if (cell) { tableEditSheet(cell); return; }
     openSheet(function (sheet) {
       heading(sheet, 'Insérer un tableau');
+      if (bodyEl.querySelector('table')) { var hp = document.createElement('p'); hp.className = 'hint'; hp.textContent = 'Pour modifier un tableau existant, touche d’abord une de ses cellules : les boutons + Ligne / + Colonne apparaissent au-dessus de la note.'; sheet.appendChild(hp); }
       var r = numField('table-rows', 'Lignes', 2);
       var c = numField('table-cols', 'Colonnes', 2);
       sheet.appendChild(r.wrap);
@@ -2353,6 +2403,7 @@ function fixLowContrastText(root) {
   }
 
   function openAccount() {
+    try { accShow(null); } catch (e) { /* ignoré */ }
     $('acc-username').value = read('noteo-username') || '';
     $('acc-display').value = read('noteo-display-name') || '';
     $('acc-theme').value = effectiveTheme();
@@ -2363,7 +2414,7 @@ function fixLowContrastText(root) {
   }
   function closeAccount() { slideOut(accountEl); }
 
-  $('btn-account-back').addEventListener('click', function () { closeAccount(); });
+  $('btn-account-back').addEventListener('click', function () { if (!accBack()) closeAccount(); });
 
   accountEl.addEventListener('click', function (e) {
     var b = e.target.closest('[data-soon]');
@@ -2561,6 +2612,7 @@ function fixLowContrastText(root) {
   }
   // Écrit l'état fusionné en le re-fusionnant avec l'état local ACTUEL (une modif faite pendant la requête n'est pas écrasée)
   function applyMerged(m) {
+    try { if (getNotes().length >= 3) bkSnapshot('avant synchro'); } catch (e) { /* ignoré */ }
     var fin = mergeState(getNotes(), getFolders(), m.notes, m.folders, getTomb(), m.tombstones);
     var before = read('noteo-notes') + '|' + read('noteo-folders');
     write('noteo-notes', JSON.stringify(fin.notes));
@@ -2910,7 +2962,7 @@ function fixLowContrastText(root) {
   }
   window.addEventListener('online', function () { syncOnlineNow(true).catch(function () {}); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) syncOnlineNow(true).catch(function () {}); });
-  setInterval(function () { if (!document.hidden) syncOnlineNow(false).catch(function () {}); }, 12000);   // la vérification ne télécharge que quelques octets
+  setInterval(function () { if (!document.hidden) syncOnlineNow(false).catch(function () {}); }, 20000);   // la vérification ne télécharge que quelques octets
   window.addEventListener('focus', function () { syncOnlineNow(true).catch(function () {}); });
   window.addEventListener('pageshow', function () { syncOnlineNow(true).catch(function () {}); });
   try { var CapApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App; if (CapApp && CapApp.addListener) CapApp.addListener('resume', function () { syncOnlineNow(true).catch(function () {}); }); } catch (e) { /* ignoré */ }
@@ -2982,6 +3034,15 @@ function fixLowContrastText(root) {
     var P = nativePlugin();
     if (!P || !P.authenticate) return Promise.resolve(false);
     return P.authenticate({ title: 'Noteo', subtitle: subtitle || 'Déverrouille Noteo' }).then(function () { return true; }, function () { return false; });
+  }
+  // Blocage des captures d'écran (Android : FLAG_SECURE), seulement quand le dossier verrouillé est ouvert
+  var secureNow = null;
+  function applyScreenshotBlock() {
+    var want = read('noteo-block-shots') === 'on' && lockedOpen();
+    if (want === secureNow) return;
+    secureNow = want;
+    var np = nativePlugin();
+    if (np && np.setSecure) np.setSecure({ on: want }).catch(function () {});
   }
   function bioEnabled() { return read('noteo-bio-lock') === 'on'; }
 
@@ -3854,6 +3915,8 @@ function fixLowContrastText(root) {
     $('acc-pin-on').checked = pinEnabled() && !!read('noteo-app-pin-hash');
     $('acc-bio').checked = bioEnabled();
     bioAvailable().then(function (ok) { $('acc-bio-row').hidden = !ok; });
+    $('acc-noshot').checked = read('noteo-block-shots') === 'on';
+    $('acc-noshot-row').hidden = !(nativePlugin() && nativePlugin().setSecure);
     if ($('acc-username') && type === 'online' && !read('noteo-username') && onlineAccount()) write('noteo-username', onlineAccount().email);
     if ($('acc-username')) $('acc-username').value = read('noteo-username') || '';
     if ($('acc-anim')) $('acc-anim').checked = read('noteo-animations') !== 'off';
@@ -4172,6 +4235,14 @@ function fixLowContrastText(root) {
     if (read('noteo-app-pin-hash')) authSheet(storedPin(), 'Confirme ton code PIN actuel pour le modifier', function () { pinSetupSheet(); return true; }, 'app-pin', pinLabels);
     else pinSetupSheet();
   });
+  $('acc-noshot').addEventListener('click', function (e) {
+    e.preventDefault();
+    var on = read('noteo-block-shots') !== 'on';
+    write('noteo-block-shots', on ? 'on' : 'off');
+    toast(on ? 'Captures d’écran bloquées dans le dossier verrouillé' : 'Captures d’écran autorisées');
+    applyScreenshotBlock();
+    refreshAccount();
+  });
   $('acc-bio').addEventListener('click', function (e) {
     e.preventDefault();
     if (bioEnabled()) { write('noteo-bio-lock', 'off'); toast('Verrouillage par empreinte désactivé'); setTimeout(refreshAccount, 0); return; }
@@ -4255,6 +4326,7 @@ function fixLowContrastText(root) {
   }
   function wipeEverything() {
     Object.keys(memory).forEach(function (k) { delete memory[k]; });
+    try { indexedDB.deleteDatabase('noteo-backup'); } catch (e) { /* ignoré */ }
     try { localStorage.clear(); } catch (e) { /* ignoré */ }
     try { sessionStorage.clear(); } catch (e) { /* ignoré */ }
     smem = {};
@@ -4268,7 +4340,9 @@ function fixLowContrastText(root) {
   var loginGate = $('login-gate');
   var pinGate = $('pin-gate');
 
+  var skipBio = false;   // vrai quand on a choisi le code PIN / mot de passe à la place de l'empreinte
   function showApp() {
+    if (skipBio) { skipBio = false; sset('noteo-bio-unlocked', 'true'); }
     loginGate.hidden = true;
     pinGate.hidden = true;
     appEl.hidden = false;
@@ -4279,7 +4353,7 @@ function fixLowContrastText(root) {
     loginGate.hidden = true;
     appEl.hidden = true;
     pinGate.hidden = false;
-    $('pin-input').hidden = false; $('pin-btn').hidden = false; $('bio-btn').hidden = true;
+    $('pin-input').hidden = false; $('pin-btn').hidden = false; $('bio-btn').hidden = true; $('bio-fallback').hidden = true;
     $('pin-input').value = '';
     $('pin-err').textContent = '';
     $('pin-logout').hidden = !(accountType() === 'local' || accountType() === 'online');
@@ -4298,6 +4372,10 @@ function fixLowContrastText(root) {
     $('pin-use-pass').hidden = true;
     $('bio-btn').hidden = false;
     $('pin-logout').hidden = !(accountType() === 'local' || accountType() === 'online');
+    var hasPin = pinEnabled() && !!read('noteo-app-pin-hash');
+    var hasAcc = (accountType() === 'local' && localAccount()) || (accountType() === 'online' && onlineAccount());
+    $('bio-fallback').hidden = !(hasPin || hasAcc);
+    $('bio-fallback').textContent = hasPin ? 'Utiliser le code PIN' : 'Utiliser mon mot de passe';
     $('pin-err').textContent = '';
     $('pin-tag').textContent = 'Pose ton doigt sur le lecteur d’empreinte pour continuer.';
     runBioUnlock();
@@ -4316,6 +4394,12 @@ function fixLowContrastText(root) {
     showApp(); render(); refreshAccount();
   }
   $('bio-btn').addEventListener('click', runBioUnlock);
+  $('bio-fallback').addEventListener('click', function () {
+    skipBio = true;
+    $('bio-btn').hidden = true; $('bio-fallback').hidden = true;
+    if (pinEnabled() && read('noteo-app-pin-hash')) { showPinGate('normal'); }
+    else { sdel('noteo-login-unlocked'); startGates(true); }   // pas de PIN : mot de passe principal
+  });
   var hiddenAt = 0;
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { hiddenAt = Date.now(); return; }
@@ -4325,7 +4409,7 @@ function fixLowContrastText(root) {
     }
   });
   function maybePinGate() {
-    if (bioEnabled() && sget('noteo-bio-unlocked') !== 'true') {
+    if (bioEnabled() && !skipBio && sget('noteo-bio-unlocked') !== 'true') {
       bioAvailable().then(function (ok) { if (ok) showBioGate(); else maybePinGatePlain(); });
       return;
     }
@@ -4494,19 +4578,21 @@ function fixLowContrastText(root) {
   // ---------- Branchements de l'accueil ----------
   searchEl.addEventListener('input', function () { state.query = searchEl.value; render(); maybeCheckLockedCode(searchEl.value); });
 
-  // Onglets de l'espace compte
-  (function () {
-    var tabs = $('acc-tabs');
-    function show(name) {
-      Array.prototype.forEach.call(document.querySelectorAll('.acc-tab'), function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === name); });
-      Array.prototype.forEach.call(document.querySelectorAll('.acc-pane'), function (p) { p.hidden = p.getAttribute('data-pane') !== name; });
-      var sc = document.querySelector('.account-scroll'); if (sc) sc.scrollTop = 0;
-      write('noteo-acc-tab', name);
-    }
-    tabs.addEventListener('click', function (e) { var b = e.target.closest('.acc-tab'); if (b) show(b.getAttribute('data-tab')); });
-    window.__accTab = show;
-    show('profil');
-  })();
+  // Espace compte façon « Réglages » du téléphone : liste verticale, puis une page par rubrique
+  var accNames = { profil: 'Nom et photo de profil', compte: 'Système de compte', secu: 'Sécurité de l’appli', langue: 'Langue et thème', donnees: 'Import et export' };
+  var accCur = null;
+  function accShow(name) {
+    accCur = name || null;
+    var sc = document.querySelector('.account-scroll');
+    $('acc-menu').hidden = !!name;
+    Array.prototype.forEach.call(document.querySelectorAll('.acc-pane'), function (p) { p.hidden = p.getAttribute('data-pane') !== name; });
+    document.querySelector('.account-title').textContent = name ? accNames[name] : 'Espace compte';
+    if (sc) sc.scrollTop = 0;
+  }
+  function accBack() { if (accCur) { accShow(null); return true; } return false; }
+  window.__accBack = accBack;
+  $('acc-menu').addEventListener('click', function (e) { var b = e.target.closest('.acc-row'); if (b) accShow(b.getAttribute('data-tab')); });
+  accShow(null);
   $('btn-logo').addEventListener('click', openAccount);
   $('btn-new').addEventListener('click', newNote);
 
@@ -4581,7 +4667,7 @@ function fixLowContrastText(root) {
     if (!loginGate.hidden || !pinGate.hidden) return false;
     if (scrim) { closeSheet(); return true; }
     if (!editorEl.hidden) { closeEditor(); return true; }
-    if (!accountEl.hidden) { closeAccount(); return true; }
+    if (!accountEl.hidden) { if (!accBack()) closeAccount(); return true; }
     if (sel.on) { exitSelect(); return true; }
     if (state.view === 'folders') {
       if (state.query) { state.query = ''; searchEl.value = ''; } else state.view = 'notes';
@@ -4630,6 +4716,107 @@ function fixLowContrastText(root) {
   });
   window.addEventListener('popstate', function () { guarded = false; if (Date.now() - lastNativeBack < 400) { return; } backOrExit(false); });
 
+
+  // ----- Sauvegardes automatiques (IndexedDB) : filet de sécurité contre toute perte de notes -----
+  var BK_DB = 'noteo-backup', bkTimer = null, bkLast = 0;
+  function bkOpen() {
+    return new Promise(function (res, rej) {
+      try {
+        var r = indexedDB.open(BK_DB, 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore('snaps', { keyPath: 'ts' }); };
+        r.onsuccess = function () { res(r.result); };
+        r.onerror = function () { rej(r.error); };
+      } catch (e) { rej(e); }
+    });
+  }
+  function bkAll() {
+    return bkOpen().then(function (db) {
+      return new Promise(function (res) {
+        var q = db.transaction('snaps').objectStore('snaps').getAll();
+        q.onsuccess = function () { res((q.result || []).sort(function (x, y) { return y.ts - x.ts; })); };
+        q.onerror = function () { res([]); };
+      });
+    }).catch(function () { return []; });
+  }
+  function bkSnapshot(reason, force) {
+    var notes = getNotes();
+    if (!notes.length) return Promise.resolve();
+    var now = Date.now();
+    if (!force && now - bkLast < 10 * 60 * 1000) return Promise.resolve();
+    bkLast = now;
+    var snap = { ts: now, reason: reason || 'auto', notes: notes, folders: getFolders(), count: notes.length };
+    return bkOpen().then(function (db) {
+      return new Promise(function (res) {
+        var tx = db.transaction('snaps', 'readwrite');
+        tx.objectStore('snaps').put(snap);
+        tx.oncomplete = function () { res(); };
+        tx.onerror = function () { res(); };
+      });
+    }).then(bkPrune).catch(function () {});
+  }
+  function bkPrune() {
+    return bkAll().then(function (list) {
+      if (list.length <= 6) return;
+      var keep = {}, big = list.slice().sort(function (x, y) { return y.count - x.count || y.ts - x.ts; })[0];
+      list.slice(0, 5).forEach(function (s) { keep[s.ts] = 1; });
+      if (big) keep[big.ts] = 1;   // on garde toujours la sauvegarde la plus complète
+      return bkOpen().then(function (db) {
+        var st = db.transaction('snaps', 'readwrite').objectStore('snaps');
+        list.forEach(function (s) { if (!keep[s.ts]) st.delete(s.ts); });
+      });
+    }).catch(function () {});
+  }
+  function bkSchedule() {
+    clearTimeout(bkTimer);
+    bkTimer = setTimeout(function () { bkSnapshot('auto'); }, 20000);
+  }
+  // Ajoute à l'appareil les notes / dossiers d'une sauvegarde (sans écraser ce qui est plus récent)
+  function bkRestore(snap) {
+    var notes = getNotes(), byId = {};
+    notes.forEach(function (n) { byId[n.id] = n; });
+    var tomb = getTomb(), added = 0;
+    snap.notes.forEach(function (n) {
+      var ex = byId[n.id];
+      if (!ex) { notes.push(n); added++; }
+      else if ((Date.parse(n.updatedAt || 0) || 0) > (Date.parse(ex.updatedAt || 0) || 0)) { notes[notes.indexOf(ex)] = n; }
+      delete tomb.notes[n.id];
+    });
+    var folders = getFolders(), names = {};
+    folders.forEach(function (f) { names[f.name] = 1; });
+    (snap.folders || []).forEach(function (f) { if (!names[f.name]) { folders.push(f); } delete tomb.folders[f.name]; });
+    write('noteo-folders', JSON.stringify(folders)); write('noteo-notes', JSON.stringify(notes)); saveTomb(tomb);
+    onDataChanged();
+    return added;
+  }
+  function restoreSheet() {
+    bkAll().then(function (list) {
+      openSheet(function (sheet) {
+        heading(sheet, 'Sauvegardes automatiques');
+        if (!list.length) { var p = document.createElement('p'); p.textContent = 'Aucune sauvegarde pour le moment : Noteo en crée une automatiquement quand tu modifies tes notes.'; sheet.appendChild(p); return; }
+        var p0 = document.createElement('p'); p0.textContent = 'Touche une sauvegarde pour récupérer ses notes (rien n’est écrasé : les notes manquantes sont ajoutées).'; sheet.appendChild(p0);
+        list.forEach(function (s) {
+          opt(sheet, new Date(s.ts).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' — ' + s.count + ' note' + (s.count > 1 ? 's' : '') + (s.reason && s.reason !== 'auto' ? ' (' + s.reason + ')' : ''), '', function () {
+            var n = bkRestore(s); closeSheet(); render(); toast(n ? n + ' note' + (n > 1 ? 's' : '') + ' récupérée' + (n > 1 ? 's' : '') : 'Rien à récupérer : tout est déjà là.');
+          });
+        });
+      });
+    });
+  }
+  $('acc-btn-restore').addEventListener('click', restoreSheet);
+  // Au démarrage : si les notes de l'appareil ont disparu (jamais créées => absentes, pas simplement vides), on les récupère
+  (function () {
+    var missing = null;
+    try { missing = localStorage.getItem('noteo-notes') === null; } catch (e) { missing = false; }
+    bkAll().then(function (list) {
+      if (missing && list.length && list[0].count) {
+        var best = list.slice().sort(function (x, y) { return y.count - x.count || y.ts - x.ts; })[0];
+        var latest = list[0];
+        bkRestore(best.count >= latest.count ? best : latest);
+        render();
+        setTimeout(function () { toast('Tes notes ont été récupérées depuis la sauvegarde automatique.'); }, 800);
+      } else if (!missing) { bkSnapshot('démarrage'); }
+    });
+  })();
 
   startGates();
   render();
