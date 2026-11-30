@@ -633,6 +633,22 @@ async function doPushOnlineData() {
       clearPendingOnlineSync();
       return true;
     }
+    // Chemin économe : personne d'autre n'a écrit depuis notre dernière synchro, seul cet appareil a changé.
+    // On envoie sans retélécharger tout le fichier chiffré ; l'écriture est conditionnelle (refusée si un autre
+    // appareil a écrit entre-temps), et on retombe alors sur le chemin complet ci-dessous.
+    if (peek && peek.updated_at && peek.updated_at === localStorage.getItem('noteo-sync-ts') && !isLegacyOnlineSalt(sessionSalt)) {
+      const fkey = await deriveOnlineKey(password, sessionSalt);
+      const fm = { notes: readLocalNotes(), folders: readLocalFolders(), tombstones: getTombstones(), profile: mergeProfile(readLocalProfile(), null) };
+      const fenc = await encryptBlob(fkey, fm);
+      const fres = await client.from('user_data').update({ enc_iv: fenc.iv, enc_blob: fenc.blob, updated_at: new Date().toISOString() })
+        .eq('user_id', userId).eq('updated_at', peek.updated_at).select('user_id, updated_at');
+      if (!fres.error && fres.data && fres.data.length) {
+        applyMergedStateLocally(fm);
+        clearPendingOnlineSync();
+        rememberSync(fres.data[0].updated_at);
+        return true;
+      }
+    }
     for (let attempt = 0; attempt < 3; attempt++) {
       const { data: row, error: selError } = await client
         .from('user_data')
@@ -661,6 +677,7 @@ async function doPushOnlineData() {
           // On ne remplace JAMAIS des données qu'on n'arrive pas à lire
           console.error("Synchro : impossible de déchiffrer les données distantes, envoi annulé.");
           markPendingOnlineSync();
+          syncBackoffUntil = Date.now() + 300000;   // illisible : on ne retélécharge pas en boucle
           return false;
         }
         remoteStr = stableStateString(remote.notes, normalizeFolders(remote.folders), mergeTombstones(emptyTombstones(), remote.tombstones), remote.profile);

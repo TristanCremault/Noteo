@@ -98,9 +98,11 @@
       <p class="login-tagline">Entre ton code PIN pour continuer.</p>
       <div class="pin-fields">
         <input type="password" id="app-pin-input" placeholder="Code PIN">
+        <input type="password" id="app-pin-input2" class="hidden" placeholder="Confirmer le nouveau code" autocomplete="off">
         <p id="app-pin-error" class="auth-error hidden">Code incorrect.</p>
       </div>
       <button id="btn-app-pin-confirm" class="login-btn">Déverrouiller</button>
+      <button id="btn-app-pin-forgot" class="login-btn-secondary hidden" type="button" style="margin-top:10px">Code PIN oublié ?</button>
       <button id="btn-app-pin-logout" class="login-btn-secondary hidden" type="button" style="margin-top:10px">Déconnexion</button>
     </div>
   </div>

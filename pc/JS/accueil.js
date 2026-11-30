@@ -1327,6 +1327,7 @@ const btnAppPinLogout = document.getElementById('btn-app-pin-logout');
 function updatePinLogoutButton() {
   const t = getAccountType();
   btnAppPinLogout.classList.toggle('hidden', !(t === 'local' || t === 'online'));
+  if (typeof updatePinForgotButton === 'function') updatePinForgotButton();
 }
 
 function checkAppPinGate() {
@@ -1467,7 +1468,101 @@ async function attemptVaultPinUnlock() {
   sessionStorage.setItem('noteo-pin-unlocked', 'true');
 }
 
-btnAppPinConfirm.addEventListener('click', attemptAppPinUnlock);
+
+// --- Code PIN oublié : code de vérification envoyé par e-mail, puis nouveau PIN ---
+const appPinInput2 = document.getElementById('app-pin-input2');
+const btnAppPinForgot = document.getElementById('btn-app-pin-forgot');
+const appPinTagline = document.querySelector('#app-pin-gate .login-tagline');
+let pinResetStep = null;   // null | 'send' | 'code' | 'new'
+
+function pinResetEmail() {
+  try { const a = JSON.parse(localStorage.getItem('noteo-online-account') || 'null'); return a && a.email ? a.email : ''; } catch (e) { return ''; }
+}
+function maskEmail(e) { const p = String(e).split('@'); return p.length === 2 ? p[0].slice(0, 2) + '***@' + p[1] : e; }
+
+function updatePinForgotButton() {
+  const can = getAccountType() === 'online' && !!pinResetEmail() && !pinResetStep;
+  btnAppPinForgot.classList.toggle('hidden', !can);
+}
+function endPinReset() {
+  pinResetStep = null;
+  appPinInput2.classList.add('hidden');
+  appPinInput.classList.remove('hidden');
+  appPinInput.type = 'password'; appPinInput.placeholder = 'Code PIN'; appPinInput.value = '';
+  btnAppPinConfirm.textContent = 'Déverrouiller';
+  appPinTagline.textContent = 'Entre ton code PIN pour continuer.';
+  appPinError.classList.add('hidden');
+  updatePinLogoutButton();
+  updatePinForgotButton();
+}
+function pinResetMessage(msg) { appPinError.textContent = msg; appPinError.classList.remove('hidden'); }
+
+btnAppPinForgot.addEventListener('click', () => {
+  pinResetStep = 'send';
+  appPinInput.classList.add('hidden');
+  btnAppPinForgot.classList.add('hidden');
+  btnAppPinLogout.classList.add('hidden');
+  appPinError.classList.add('hidden');
+  appPinTagline.textContent = 'Un code de vérification va être envoyé à ' + maskEmail(pinResetEmail()) + '.';
+  btnAppPinConfirm.textContent = 'Envoyer le code';
+});
+
+async function runPinResetStep() {
+  const client = typeof getSupabaseClient === 'function' ? getSupabaseClient() : null;
+  appPinError.classList.add('hidden');
+  if (!client || navigator.onLine === false) { pinResetMessage('Pas de connexion internet.'); return; }
+  btnAppPinConfirm.disabled = true;
+  try {
+    if (pinResetStep === 'send') {
+      const { error } = await client.auth.signInWithOtp({ email: pinResetEmail(), options: { shouldCreateUser: false } });
+      if (error) { pinResetMessage(error.status === 429 ? 'Trop de demandes : réessaie dans quelques minutes.' : 'Envoi impossible. Réessaie plus tard.'); return; }
+      pinResetStep = 'code';
+      appPinInput.classList.remove('hidden'); appPinInput.type = 'text'; appPinInput.value = ''; appPinInput.placeholder = 'Code reçu par e-mail';
+      appPinTagline.textContent = 'Regarde ta boîte mail (et les indésirables) et tape le code reçu.';
+      btnAppPinConfirm.textContent = 'Vérifier le code';
+      appPinInput.focus();
+    } else if (pinResetStep === 'code') {
+      const token = appPinInput.value.replace(/\s/g, '');
+      if (!token) { pinResetMessage('Tape le code reçu par e-mail.'); return; }
+      const { error } = await client.auth.verifyOtp({ email: pinResetEmail(), token: token, type: 'email' });
+      if (error) { pinResetMessage('Code incorrect ou expiré.'); return; }
+      pinResetStep = 'new';
+      appPinInput.type = 'password'; appPinInput.value = ''; appPinInput.placeholder = 'Nouveau code PIN';
+      appPinInput2.classList.remove('hidden'); appPinInput2.value = '';
+      appPinTagline.textContent = 'Identité confirmée. Choisis un nouveau code PIN.';
+      btnAppPinConfirm.textContent = 'Enregistrer';
+      appPinInput.focus();
+    } else if (pinResetStep === 'new') {
+      const p1 = appPinInput.value.trim(), p2 = appPinInput2.value.trim();
+      if (!p1) { pinResetMessage('Choisis un code.'); return; }
+      if (p1 !== p2) { pinResetMessage('Les codes ne correspondent pas.'); return; }
+      localStorage.setItem('noteo-app-pin-hash', JSON.stringify(await deriveSecretHash(p1)));
+      localStorage.setItem('noteo-app-pin-enabled', 'true');
+      if (typeof touchProfileField === 'function') touchProfileField('pin');
+      if (typeof clearOnlinePinVault === 'function') clearOnlinePinVault();
+      const sessPass = sessionStorage.getItem('noteo-online-password');
+      if (sessPass && typeof saveOnlinePinVault === 'function') { try { await saveOnlinePinVault(p1, pinResetEmail(), sessPass); } catch (e) { /* ignoré */ } }
+      const needLogin = pinGateMode === 'vault' || !sessPass;
+      endPinReset();
+      appPinGate.classList.add('hidden');
+      if (needLogin) {
+        pinGateMode = 'normal';
+        sessionStorage.removeItem('noteo-login-unlocked');
+        sessionStorage.removeItem('noteo-pin-unlocked');
+        checkLoginGate();
+      } else {
+        sessionStorage.setItem('noteo-pin-unlocked', 'true');
+        document.querySelector('.app').classList.remove('locked-hidden');
+      }
+    }
+  } catch (err) {
+    pinResetMessage('Erreur réseau. Réessaie.');
+  } finally {
+    btnAppPinConfirm.disabled = false;
+  }
+}
+
+btnAppPinConfirm.addEventListener('click', () => { if (pinResetStep) runPinResetStep(); else attemptAppPinUnlock(); });
 
 // Déconnexion depuis l'écran « Noteo verrouillé » : on ferme la session (et la session en ligne
 // s'il y en a une) puis on revient à l'écran de connexion pour changer de compte.
@@ -1492,8 +1587,9 @@ btnAppPinLogout.addEventListener('click', async () => {
 });
 
 appPinInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') attemptAppPinUnlock();
+  if (e.key === 'Enter') { if (pinResetStep) runPinResetStep(); else attemptAppPinUnlock(); }
 });
+appPinInput2.addEventListener('keydown', (e) => { if (e.key === 'Enter' && pinResetStep) runPinResetStep(); });
 
 // --- Déverrouillage rapide par PIN pour le compte en ligne ---
 

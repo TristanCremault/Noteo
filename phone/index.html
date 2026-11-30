@@ -205,6 +205,7 @@
         <section class="acc-stack">
           <button class="acc-btn" id="acc-btn-export"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 19h14"/></svg><span>Exporter toutes mes notes<small>fichier ZIP, dossiers et sous-dossiers conservés</small></span></button>
           <button class="acc-btn" id="acc-btn-import"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M5 19h14"/></svg><span>Importer des notes<small>ZIP avec dossiers, fichiers texte (.txt, .md, .html) ou images</small></span></button>
+          <p class="hint" id="acc-egress"></p>
           <button class="acc-btn" id="acc-btn-restore"><span aria-hidden="true">🛟</span> Restaurer une sauvegarde automatique</button>
           <input type="file" id="acc-import-file" accept=".zip,.txt,.md,.markdown,.html,.htm,.png,.jpg,.jpeg,.webp,.gif,image/*,application/zip,text/plain" multiple hidden>
         </section>
@@ -235,9 +236,11 @@
       <p id="pin-tag" class="gate-tag">Entre ton code PIN pour continuer.</p>
       <button id="bio-btn" class="gate-bio" type="button" aria-label="Déverrouiller avec l’empreinte digitale" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 11v3.5a6.5 6.5 0 0 1-1.4 4"/><path d="M8.5 11a3.5 3.5 0 0 1 7 0v2.5c0 2.2-.6 4.2-1.6 5.8"/><path d="M5.5 11a6.5 6.5 0 0 1 13 0v1.5"/><path d="M5.5 14.5c0 1.8-.3 3.4-.9 4.8"/><path d="M8.5 14.5c0 2-.4 3.8-1.2 5.3"/><path d="M12 7a4 4 0 0 0-4 4"/></svg></button>
       <input id="pin-input" class="acc-field" type="password" placeholder="Code PIN" autocomplete="off">
+      <input id="pin-input2" class="acc-field" type="password" placeholder="Confirmer le nouveau code" autocomplete="off" hidden>
       <p id="pin-err" class="hint err" role="alert"></p>
       <button id="pin-btn" class="chip primary gate-btn">Déverrouiller</button>
       <button id="bio-fallback" class="gate-link" type="button" hidden>Utiliser le code PIN</button>
+      <button id="pin-forgot" class="gate-link" type="button" hidden>Code PIN oublié ?</button>
       <button id="pin-use-pass" class="gate-link" type="button" hidden>Utiliser mon mot de passe</button>
       <button id="pin-logout" class="gate-link" type="button" hidden>Déconnexion</button>
     </div>

@@ -2782,12 +2782,30 @@ function fixLowContrastText(root) {
     if (!r.ok) { sdel('noteo-sb-session'); return null; }
     return sbSaveSession(r.body);
   }
+  // Compteur de données reçues de Supabase ce mois-ci sur cet appareil (pour surveiller le quota gratuit de 5 Go)
+  function countEgress(bytes) {
+    try {
+      var m = new Date().toISOString().slice(0, 7), o = JSON.parse(read('noteo-egress') || 'null');
+      if (!o || o.m !== m) o = { m: m, b: 0, n: 0 };
+      o.b += bytes; o.n += 1;
+      write('noteo-egress', JSON.stringify(o));
+    } catch (e) { /* ignoré */ }
+  }
+  function egressText() {
+    try {
+      var o = JSON.parse(read('noteo-egress') || 'null');
+      if (!o) return 'Données reçues de Supabase ce mois-ci : 0 Mo.';
+      var mb = o.b / 1048576;
+      return 'Données reçues de Supabase ce mois-ci par cet appareil : ' + (mb < 10 ? mb.toFixed(2) : Math.round(mb)) + ' Mo (' + o.n + ' requêtes).';
+    } catch (e) { return ''; }
+  }
   async function sbRest(method, query, session, body, prefer) {
     var headers = { 'apikey': SB_KEY, 'Authorization': 'Bearer ' + session.access_token, 'Content-Type': 'application/json' };
     if (prefer) headers.Prefer = prefer;
     var res = await fetch(SB_URL + '/rest/v1/user_data' + query, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined });
-    var data = null;
-    try { data = await res.json(); } catch (e) { /* vide */ }
+    var data = null, txt = '';
+    try { txt = await res.text(); data = txt ? JSON.parse(txt) : null; } catch (e) { /* vide */ }
+    countEgress(txt.length + 400);   // corps + en-têtes (estimation) : compteur de consommation de cet appareil
     return { ok: res.ok, data: data, error: res.ok ? null : sbErr(data, 'Erreur ' + res.status) };
   }
   async function sbGetRow(session, cols) {
@@ -2891,6 +2909,16 @@ function fixLowContrastText(root) {
     try {
       var peek = await sbGetRow(session, 'updated_at');   // quelques octets seulement
       if (!peek.error && peek.row && peek.row.updated_at && peek.row.updated_at === read('noteo-sync-ts') && localSig() === read('noteo-sync-sig')) { clearPending(); return true; }
+      // Chemin économe : personne d'autre n'a écrit depuis notre dernière synchro, seul cet appareil a changé.
+      // On envoie directement (sans retélécharger tout le fichier chiffré). L'écriture est conditionnelle : si un autre
+      // appareil a écrit entre-temps, elle est refusée et on retombe sur le chemin complet ci-dessous.
+      if (!peek.error && peek.row && peek.row.updated_at && peek.row.updated_at === read('noteo-sync-ts') && !olIsLegacy(sessionSalt)) {
+        var fkey = await olKey(password, sessionSalt);
+        var fm = { notes: getNotes(), folders: getFolders(), tombstones: getTomb(), profile: mergeProfile(readProfile(), null) };
+        var fenc = await olEncrypt(fkey, fm);
+        var fr = await sbRest('PATCH', '?user_id=eq.' + session.user_id + '&updated_at=eq.' + encodeURIComponent(peek.row.updated_at) + '&select=user_id,updated_at', session, { enc_iv: fenc.iv, enc_blob: fenc.blob, updated_at: new Date().toISOString() }, 'return=representation');
+        if (fr.ok && fr.data && fr.data.length) { applyMerged(fm); clearPending(); rememberSync(fr.data[0].updated_at); return true; }
+      }
       for (var attempt = 0; attempt < 3; attempt++) {
         var got = await sbGetRow(session, 'enc_salt,enc_iv,enc_blob,updated_at');
         if (got.error) { markPending(); return false; }
@@ -2903,7 +2931,7 @@ function fixLowContrastText(root) {
         var remoteStr = null;
         if (row && row.enc_blob) {
           var remote = await olDecrypt(key, row.enc_iv, row.enc_blob);
-          if (remote === null) { markPending(); return false; }   // on ne remplace JAMAIS des données illisibles
+          if (remote === null) { markPending(); syncBackoffUntil = Date.now() + 300000; return false; }   // illisible : on ne retélécharge pas en boucle   // on ne remplace JAMAIS des données illisibles
           remoteStr = stableState(remote.notes, normFolders(remote.folders), mergeTomb(emptyTomb(), remote.tombstones), remote.profile);
           merged = mergeState(merged.notes, merged.folders, remote.notes, remote.folders, merged.tombstones, remote.tombstones);
           merged.profile = mergeProfile(localProfile, remote.profile);
@@ -2919,7 +2947,7 @@ function fixLowContrastText(root) {
         var r, written = false;
         if (row) {
           var patch = migrate ? { enc_salt: writeSalt, enc_iv: enc.iv, enc_blob: enc.blob, updated_at: now } : { enc_iv: enc.iv, enc_blob: enc.blob, updated_at: now };
-          r = await sbRest('PATCH', '?user_id=eq.' + session.user_id + '&updated_at=eq.' + encodeURIComponent(row.updated_at), session, patch, 'return=representation');
+          r = await sbRest('PATCH', '?user_id=eq.' + session.user_id + '&updated_at=eq.' + encodeURIComponent(row.updated_at) + '&select=user_id,updated_at', session, patch, 'return=representation');
           written = r.ok && !!(r.data && r.data.length);
         } else {
           r = await sbRest('POST', '', session, { user_id: session.user_id, enc_salt: salt, enc_iv: enc.iv, enc_blob: enc.blob, updated_at: now }, 'return=minimal');
@@ -3926,6 +3954,7 @@ function fixLowContrastText(root) {
     $('acc-pin-on').checked = pinEnabled() && !!read('noteo-app-pin-hash');
     $('acc-bio').checked = bioEnabled();
     bioAvailable().then(function (ok) { $('acc-bio-row').hidden = !ok; });
+    $('acc-egress').textContent = egressText();
     $('acc-noshot').checked = read('noteo-block-shots') === 'on';
     $('acc-noshot-row').hidden = !(nativePlugin() && nativePlugin().setSecure);
     if ($('acc-username') && type === 'online' && !read('noteo-username') && onlineAccount()) write('noteo-username', onlineAccount().email);
@@ -4370,6 +4399,7 @@ function fixLowContrastText(root) {
     $('pin-err').textContent = '';
     $('pin-logout').hidden = !(accountType() === 'local' || accountType() === 'online');
     $('pin-use-pass').hidden = pinGateMode !== 'vault';
+    resetPinUi(false);
     $('pin-tag').textContent = pinGateMode === 'vault' ? 'Entre ton code PIN : tu seras reconnecté à ton compte en ligne.' : 'Entre ton code PIN pour continuer.';
     $('pin-input').focus();
   }
@@ -4382,6 +4412,7 @@ function fixLowContrastText(root) {
     $('pin-input').hidden = true;
     $('pin-btn').hidden = true;
     $('pin-use-pass').hidden = true;
+    $('pin-forgot').hidden = true; pinReset = null;
     $('bio-btn').hidden = false;
     $('pin-logout').hidden = !(accountType() === 'local' || accountType() === 'online');
     var hasPin = pinEnabled() && !!read('noteo-app-pin-hash');
@@ -4574,9 +4605,75 @@ function fixLowContrastText(root) {
       err.textContent = 'Code incorrect.';
     }
   }
-  $('pin-btn').addEventListener('click', attemptPinUnlock);
+  // ----- Code PIN oublié : code de vérification envoyé par e-mail, puis nouveau PIN -----
+  var pinReset = null;   // null | 'send' | 'code' | 'new'
+  var pinResetCode = '';
+  function maskEmail(e) { var p = String(e || '').split('@'); return p.length === 2 ? p[0].slice(0, 2) + '***@' + p[1] : e; }
+  function resetPinUi(on) {
+    pinReset = on ? 'send' : null;
+    var acc = onlineAccount();
+    var can = accountType() === 'online' && acc && acc.email;
+    $('pin-forgot').hidden = !!on || !can || !(pinGateMode === 'normal' || pinGateMode === 'vault');
+    $('pin-input2').hidden = true;
+    if (!on) { $('pin-input').type = 'password'; $('pin-input').placeholder = 'Code PIN'; $('pin-btn').textContent = 'Déverrouiller'; $('pin-input').hidden = false; return; }
+    $('pin-input').hidden = true; $('pin-use-pass').hidden = true; $('pin-logout').hidden = true;
+    $('pin-tag').textContent = 'Un code de vérification va être envoyé à ' + maskEmail(acc.email) + '.';
+    $('pin-btn').textContent = 'Envoyer le code';
+    $('pin-err').textContent = '';
+  }
+  async function sbAuth(path, body) {
+    var r = await fetch(SB_URL + '/auth/v1/' + path, { method: 'POST', headers: { 'apikey': SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    var j = null; try { j = await r.json(); } catch (e) { /* ignoré */ }
+    return { ok: r.ok, status: r.status, body: j };
+  }
+  async function pinResetStep() {
+    var err = $('pin-err'), btn = $('pin-btn'), acc = onlineAccount();
+    err.textContent = '';
+    if (navigator.onLine === false) { err.textContent = 'Pas de connexion internet.'; return; }
+    btn.disabled = true;
+    try {
+      if (pinReset === 'send') {
+        var r = await sbAuth('otp', { email: acc.email, create_user: false });
+        if (!r.ok) { err.textContent = r.status === 429 ? 'Trop de demandes : réessaie dans quelques minutes.' : 'Envoi impossible. Réessaie plus tard.'; return; }
+        pinReset = 'code';
+        $('pin-input').hidden = false; $('pin-input').type = 'text'; $('pin-input').inputMode = 'numeric'; $('pin-input').value = ''; $('pin-input').placeholder = 'Code reçu par e-mail';
+        $('pin-tag').textContent = 'Regarde ta boîte mail (et les indésirables) et tape le code reçu.';
+        btn.textContent = 'Vérifier le code'; $('pin-input').focus();
+      } else if (pinReset === 'code') {
+        var code = $('pin-input').value.replace(/\s/g, '');
+        if (!code) { err.textContent = 'Tape le code reçu par e-mail.'; return; }
+        var v = await sbAuth('verify', { type: 'email', email: acc.email, token: code });
+        if (!v.ok) { err.textContent = 'Code incorrect ou expiré.'; return; }
+        pinReset = 'new';
+        $('pin-input').type = 'password'; $('pin-input').inputMode = ''; $('pin-input').value = ''; $('pin-input').placeholder = 'Nouveau code PIN';
+        $('pin-input2').hidden = false; $('pin-input2').value = '';
+        $('pin-tag').textContent = 'Identité confirmée. Choisis un nouveau code PIN.';
+        btn.textContent = 'Enregistrer'; $('pin-input').focus();
+      } else if (pinReset === 'new') {
+        var p1 = $('pin-input').value.trim(), p2 = $('pin-input2').value.trim();
+        if (!p1) { err.textContent = 'Choisis un code.'; return; }
+        if (p1 !== p2) { err.textContent = 'Les codes ne correspondent pas.'; return; }
+        err.textContent = 'Chiffrement…';
+        write('noteo-app-pin-hash', JSON.stringify(await deriveSecretHash(p1)));
+        write('noteo-app-pin-enabled', 'true');
+        touchProfileField('pin');
+        rdel('noteo-online-pin-vault');
+        if (sget('noteo-online-password')) { try { await ensurePinVault(p1); } catch (e) { /* ignoré */ } }
+        err.textContent = '';
+        var needPass = pinGateMode === 'vault' || !sget('noteo-online-password');
+        resetPinUi(false);
+        toast('Nouveau code PIN enregistré');
+        if (needPass) { sdel('noteo-login-unlocked'); pinGate.hidden = true; startGates(true); }
+        else { sset('noteo-pin-unlocked', 'true'); pinGate.hidden = true; pinGateMode = 'normal'; showApp(); render(); refreshAccount(); }
+      }
+    } catch (e) { err.textContent = 'Erreur réseau. Réessaie.'; }
+    finally { btn.disabled = false; }
+  }
+  $('pin-forgot').addEventListener('click', function () { resetPinUi(true); });
+  $('pin-btn').addEventListener('click', function () { if (pinReset) pinResetStep(); else attemptPinUnlock(); });
   $('pin-use-pass').addEventListener('click', function () { pinGateMode = 'normal'; pinGate.hidden = true; $('login-err').textContent = ''; var keep = read('noteo-online-pin-vault'); rdel('noteo-online-pin-vault'); startGates(true); if (keep) write('noteo-online-pin-vault', keep); });
-  $('pin-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') attemptPinUnlock(); });
+  $('pin-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') { if (pinReset) pinResetStep(); else attemptPinUnlock(); } });
+  $('pin-input2').addEventListener('keydown', function (e) { if (e.key === 'Enter' && pinReset) pinResetStep(); });
 
   $('acc-theme').addEventListener('change', function () {
     var v = $('acc-theme').value;
