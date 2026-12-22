@@ -335,10 +335,10 @@ button { cursor: pointer; }
 .sheet {
   width: 100%;
   max-width: 560px;
-  max-height: 62%;
+  max-height: 80%;
   overflow-y: auto;
   /* très transparent, sans flou : on voit la note et ses modifications à travers le menu */
-  background: color-mix(in srgb, var(--panel) 38%, transparent);
+  background: color-mix(in srgb, var(--panel) 99%, transparent);
   box-shadow: 0 -6px 28px rgba(0, 0, 0, 0.25);
   border: 1px solid var(--line-strong);
   border-bottom: 0;
@@ -884,8 +884,10 @@ body::after {
 .table-bar button { flex: none; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--fg); font: inherit; font-size: 14px; }
 .table-bar button.danger { color: var(--danger, #ef6a6a); }
 
-.sheet h2, .sheet .opt, .sheet p, .sheet label { text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg); }
-.sheet .opt { background: color-mix(in srgb, var(--panel) 35%, transparent); }
+/* Au-dessus d'une note ouverte : menu transparent pour voir les modifications à travers */
+.scrim.see-through .sheet { background: color-mix(in srgb, var(--panel) 38%, transparent); }
+.scrim.see-through .sheet h2, .scrim.see-through .sheet .opt, .scrim.see-through .sheet p, .scrim.see-through .sheet label { text-shadow: 0 0 6px var(--bg), 0 0 2px var(--bg); }
+.scrim.see-through .sheet .opt { background: color-mix(in srgb, var(--panel) 35%, transparent); }
 
 .acc-menu { display: flex; flex-direction: column; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); background: var(--panel); }
 .acc-menu[hidden] { display: none; }
@@ -904,3 +906,5 @@ body::after {
 .crumb-row .crumb[hidden] { display: none; }
 #crumb-actions { flex: 1 1 100%; justify-content: flex-start; margin-left: 0; }
 #crumb-actions .chip { flex: 1 1 auto; justify-content: center; text-align: center; }
+.scrim:not(.see-through) { background: rgba(0, 0, 0, 0.45); }
+.scrim.see-through .sheet { max-height: 62%; }

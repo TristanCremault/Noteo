@@ -764,7 +764,7 @@
   function openSheet(build) {
     closeSheet();
     scrim = document.createElement('div');
-    scrim.className = 'scrim';
+    scrim.className = 'scrim' + (!editorEl.hidden ? ' see-through' : '');   // transparent seulement au-dessus d'une note ouverte
     var sheet = document.createElement('div');
     sheet.className = 'sheet';
     sheet.setAttribute('role', 'dialog');
