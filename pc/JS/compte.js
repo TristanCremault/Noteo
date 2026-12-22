@@ -1358,3 +1358,15 @@ btnPhoneVersion.addEventListener('click', async () => {
   else window.open(url, '_blank');
 });
 btnPhoneVersion.addEventListener('contextmenu', (e) => { e.preventDefault(); changePhoneUrl(); });
+
+
+// Identifiant du compte en ligne (pour vérifier que PC et téléphone utilisent bien le même compte Supabase)
+(async () => {
+  const line = document.getElementById('online-id-line');
+  if (!line) return;
+  try {
+    if (getAccountType() !== 'online' || typeof onlineGetSession !== 'function') return;
+    const s = await onlineGetSession();
+    line.textContent = s && s.user ? 'Identifiant en ligne : ' + String(s.user.id).slice(0, 8) + ' (' + (s.user.email || '') + ')' : 'Compte en ligne : non connecté pour le moment.';
+  } catch (e) { /* ignoré */ }
+})();

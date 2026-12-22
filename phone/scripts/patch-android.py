@@ -99,6 +99,7 @@ import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 
 @CapacitorPlugin(name = "NoteoNative")
 public class NoteoNative extends Plugin {
@@ -185,6 +186,43 @@ public class NoteoNative extends Plugin {
             call.resolve(o);
         } catch (Exception e) {
             call.reject("clipboard: " + e.getMessage());
+        }
+    }
+
+    private String pendingSaveData = null;
+
+    // Enregistrer un fichier où l'utilisateur veut (explorateur de fichiers Android : Téléchargements, Drive, carte SD…)
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        String name = call.getString("name", "Noteo.zip");
+        String mime = call.getString("mime", "application/octet-stream");
+        pendingSaveData = call.getString("data", "");
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType(mime);
+        i.putExtra(Intent.EXTRA_TITLE, name);
+        startActivityForResult(call, i, "saveResult");
+    }
+
+    @ActivityCallback
+    private void saveResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            pendingSaveData = null;
+            call.reject("cancel");
+            return;
+        }
+        try {
+            Uri uri = result.getData().getData();
+            byte[] bytes = Base64.decode(pendingSaveData == null ? "" : pendingSaveData, Base64.DEFAULT);
+            OutputStream out = getContext().getContentResolver().openOutputStream(uri, "w");
+            out.write(bytes);
+            out.close();
+            pendingSaveData = null;
+            call.resolve();
+        } catch (Exception e) {
+            pendingSaveData = null;
+            call.reject("write-failed: " + e.getMessage());
         }
     }
 

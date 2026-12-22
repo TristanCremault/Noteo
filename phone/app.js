@@ -2272,9 +2272,19 @@ function fixLowContrastText(root) {
       var reader = new FileReader();
       reader.onload = function () {
         var b64 = String(reader.result).split(',')[1] || '';
-        P.Filesystem.writeFile({ path: name, data: b64, directory: 'CACHE' })
-          .then(function (r) { return P.Share.share({ title: name, url: r.uri, dialogTitle: 'Enregistrer ou envoyer' }); })
-          .catch(function (e) { if (!e || !/cancel/i.test(String(e.message || e))) toast('Téléchargement impossible.'); });
+        function viaShare() {
+          P.Filesystem.writeFile({ path: name, data: b64, directory: 'CACHE' })
+            .then(function (r) { return P.Share.share({ title: name, url: r.uri, dialogTitle: 'Enregistrer ou envoyer' }); })
+            .catch(function (e) { if (!e || !/cancel/i.test(String(e.message || e))) toast('Téléchargement impossible.'); });
+        }
+        // 1) Explorateur de fichiers du téléphone (choix du dossier) ; 2) à défaut, menu Partager
+        var np = nativePlugin();
+        if (np && np.saveFile) {
+          np.saveFile({ name: name, mime: mime, data: b64 }).then(
+            function () { toast('Fichier enregistré'); },
+            function (e) { if (e && /cancel/i.test(String(e.message || e))) return; viaShare(); }
+          );
+        } else viaShare();
       };
       reader.readAsDataURL(new Blob([content], { type: mime }));
       return;
@@ -2898,14 +2908,22 @@ function fixLowContrastText(root) {
   function localSig() { return sigHash(stableState(getNotes(), getFolders(), getTomb(), readProfile())); }
   function rememberSync(ts) { write('noteo-sync-ts', ts || ''); write('noteo-sync-sig', localSig()); }
   var syncBackoffUntil = 0;
+  var syncWhy = '';
   async function doPushOnlineData() {
-    if (navigator.onLine === false) { markPending(); return false; }
+    syncWhy = '';
+    var ok = false;
+    try { ok = await doPushOnlineDataInner(); } catch (e) { syncWhy = String(e && e.message || e); }
+    try { write('noteo-sync-status', JSON.stringify({ at: Date.now(), ok: !!ok, why: ok ? '' : (syncWhy || 'Pas de réponse (hors ligne ou pause après un échec).') })); } catch (e) { /* ignoré */ }
+    return ok;
+  }
+  async function doPushOnlineDataInner() {
+    if (navigator.onLine === false) { syncWhy = 'Pas de connexion internet.'; markPending(); return false; }
     var password = sget('noteo-online-password'), sessionSalt = sget('noteo-online-salt');
-    if (!password || !sessionSalt) { markPending(); return false; }
+    if (!password || !sessionSalt) { syncWhy = 'Mot de passe non gardé pour cette session : déconnecte-toi puis reconnecte-toi.'; markPending(); return false; }
     var session = await sbSession();
     if (!session) session = await ensureOnlineSession();
-    if (!session) { markPending(); return false; }
-    if (Date.now() < syncBackoffUntil) return false;
+    if (!session) { syncWhy = 'Le compte en ligne refuse la connexion (compte supprimé, e-mail ou mot de passe modifié ?). Reconnecte-toi.'; markPending(); return false; }
+    if (Date.now() < syncBackoffUntil) { syncWhy = 'En pause après un échec, nouvel essai dans quelques secondes.'; return false; }
     try {
       var peek = await sbGetRow(session, 'updated_at');   // quelques octets seulement
       if (!peek.error && peek.row && peek.row.updated_at && peek.row.updated_at === read('noteo-sync-ts') && localSig() === read('noteo-sync-sig')) { clearPending(); return true; }
@@ -2921,7 +2939,7 @@ function fixLowContrastText(root) {
       }
       for (var attempt = 0; attempt < 3; attempt++) {
         var got = await sbGetRow(session, 'enc_salt,enc_iv,enc_blob,updated_at');
-        if (got.error) { markPending(); return false; }
+        if (got.error) { syncWhy = String(got.error); markPending(); return false; }
         var row = got.row;
         var salt = row ? row.enc_salt : sessionSalt;
         var key = await olKey(password, salt);
@@ -2931,7 +2949,7 @@ function fixLowContrastText(root) {
         var remoteStr = null;
         if (row && row.enc_blob) {
           var remote = await olDecrypt(key, row.enc_iv, row.enc_blob);
-          if (remote === null) { markPending(); syncBackoffUntil = Date.now() + 300000; return false; }   // illisible : on ne retélécharge pas en boucle   // on ne remplace JAMAIS des données illisibles
+          if (remote === null) { syncWhy = 'Impossible de déchiffrer les données en ligne (mot de passe différent de celui du compte ?).'; markPending(); syncBackoffUntil = Date.now() + 300000; return false; }   // illisible : on ne retélécharge pas en boucle   // on ne remplace JAMAIS des données illisibles
           remoteStr = stableState(remote.notes, normFolders(remote.folders), mergeTomb(emptyTomb(), remote.tombstones), remote.profile);
           merged = mergeState(merged.notes, merged.folders, remote.notes, remote.folders, merged.tombstones, remote.tombstones);
           merged.profile = mergeProfile(localProfile, remote.profile);
@@ -2961,7 +2979,7 @@ function fixLowContrastText(root) {
         rememberSync(r && r.data && r.data[0] && r.data[0].updated_at);
         return true;
       }
-    } catch (e) { markPending(); syncBackoffUntil = Date.now() + 30000; return false; }
+    } catch (e) { syncWhy = netMessage(e); markPending(); syncBackoffUntil = Date.now() + 30000; return false; }
     markPending();
     syncBackoffUntil = Date.now() + 30000;
     return false;
@@ -3955,6 +3973,15 @@ function fixLowContrastText(root) {
     $('acc-bio').checked = bioEnabled();
     bioAvailable().then(function (ok) { $('acc-bio-row').hidden = !ok; });
     $('acc-egress').textContent = egressText();
+    $('acc-sync-box').hidden = type !== 'online';
+    if (type === 'online') {
+      var st = null; try { st = JSON.parse(read('noteo-sync-status') || 'null'); } catch (e) { /* ignoré */ }
+      var sess = null; try { sess = JSON.parse(sget('noteo-sb-session') || 'null'); } catch (e) { /* ignoré */ }
+      var who = onlineAccount() ? onlineAccount().email : '';
+      var when = st ? new Date(st.at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      $('acc-sync-status').textContent = 'Compte : ' + who + ' — identifiant en ligne : ' + (sess && sess.user_id ? String(sess.user_id).slice(0, 8) : 'non connecté') + '. ' +
+        (st ? (st.ok ? 'Dernière synchro réussie le ' + when + '.' : 'Dernière synchro échouée le ' + when + ' : ' + st.why) : 'Pas encore synchronisé.');
+    }
     $('acc-noshot').checked = read('noteo-block-shots') === 'on';
     $('acc-noshot-row').hidden = !(nativePlugin() && nativePlugin().setSecure);
     if ($('acc-username') && type === 'online' && !read('noteo-username') && onlineAccount()) write('noteo-username', onlineAccount().email);
@@ -4274,6 +4301,10 @@ function fixLowContrastText(root) {
   $('acc-btn-pin').addEventListener('click', function () {
     if (read('noteo-app-pin-hash')) authSheet(storedPin(), 'Confirme ton code PIN actuel pour le modifier', function () { pinSetupSheet(); return true; }, 'app-pin', pinLabels);
     else pinSetupSheet();
+  });
+  $('acc-sync-now').addEventListener('click', function () {
+    var b = $('acc-sync-now'); b.disabled = true;
+    syncOnlineNow(true).catch(function () {}).then(function () { b.disabled = false; refreshAccount(); toast('Synchronisation terminée'); });
   });
   $('acc-noshot').addEventListener('click', function (e) {
     e.preventDefault();
